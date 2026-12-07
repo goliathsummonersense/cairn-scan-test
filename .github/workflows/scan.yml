@@ -4,8 +4,22 @@ on:
   workflow_dispatch:
     inputs:
       rate:
-        description: "masscan packets/s на один раннер"
-        default: "3000"
+        description: "masscan packets/s на раннер (direct)"
+        default: "8000"
+      total_shards:
+        description: "всего шардов во всех аккаунтах"
+        default: "20"
+      shards:
+        description: "JSON-массив шардов этого аккаунта"
+        default: "[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]"
+      mode:
+        description: "direct = masscan, proxy = nmap -sT через socks5"
+        type: choice
+        options: [direct, proxy]
+        default: direct
+      proxies_b64:
+        description: "base64 от списка socks5 ip:port (proxy)"
+        default: ""
 
 permissions:
   contents: read
@@ -18,21 +32,48 @@ jobs:
       fail-fast: false
       max-parallel: 20
       matrix:
-        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+        shard: ${{ fromJSON(inputs.shards) }}
 
     steps:
       - uses: actions/checkout@v4
 
-      - name: install masscan
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq masscan
+      - name: install
+        run: |
+          sudo apt-get update -qq
+          if [ "${{ inputs.mode }}" = proxy ]; then
+            sudo apt-get install -y -qq nmap proxychains4
+            echo "${{ inputs.proxies_b64 }}" | base64 -d > proxies.txt
+            {
+              echo "random_chain"
+              echo "chain_len = 1"
+              echo "tcp_read_time_out 5000"
+              echo "tcp_connect_time_out 3000"
+              echo "[ProxyList]"
+              sed 's/^/socks5 /' proxies.txt
+            } > /tmp/pc.conf
+            echo "proxies: $(wc -l < proxies.txt)"
+          else
+            sudo apt-get install -y -qq masscan
+          fi
+
+      - name: shard targets
+        run: |
+          awk -v s="${{ matrix.shard }}" -v n="${{ inputs.total_shards }}" \
+              'NF && $0 !~ /^#/ { if (c++ % n == s) print }' providers/prefixes.txt > shard.txt
+          echo "shard ${{ matrix.shard }}: $(wc -l < shard.txt) prefixes"
 
       - name: scan
         run: |
-          sudo masscan -p8000 --rate "${{ inputs.rate }}" \
-               --shard "${{ matrix.shard }}/20" \
-               --retries 1 --wait 3 \
-               -iL providers/prefixes.txt -oL "out-${{ matrix.shard }}.txt"
-          awk '/open/{print $4}' "out-${{ matrix.shard }}.txt" | sort -u > "hits-${{ matrix.shard }}.txt"
+          out="out-${{ matrix.shard }}.txt"
+          if [ "${{ inputs.mode }}" = proxy ]; then
+            proxychains4 -q -f /tmp/pc.conf nmap -sT -Pn -n --open \
+              --max-retries 1 --host-timeout 25s -p8000 -iL shard.txt -oG "$out"
+            awk '/8000\/open/{print $2}' "$out" | sort -u > "hits-${{ matrix.shard }}.txt"
+          else
+            sudo masscan -p8000 --rate "${{ inputs.rate }}" --retries 1 --wait 3 \
+              -iL shard.txt -oL "$out"
+            awk '/open/{print $4}' "$out" | sort -u > "hits-${{ matrix.shard }}.txt"
+          fi
           echo "shard ${{ matrix.shard }}: $(wc -l < "hits-${{ matrix.shard }}.txt") open"
 
       - uses: actions/upload-artifact@v4
