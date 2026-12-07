@@ -1,0 +1,20 @@
+# name ASN  (популярный VPS/хостинг; гиперскейлеры вынесены отдельно)
+Vultr 20473
+DigitalOcean 14061
+Hetzner 24940
+OVH 16276
+Contabo 51167
+Linode 63949
+Scaleway 12876
+Leaseweb 29222
+Leaseweb2 60781
+IONOS 8560
+Hostinger 47583
+ColoCrossing 36352
+Psychz 40676
+M247 9009
+HostHatch 63473
+Aeza 210644
+Selectel 49505
+Timeweb 9123
+YandexCloud 200350

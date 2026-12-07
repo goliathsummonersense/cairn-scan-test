@@ -1,0 +1,77 @@
+name: portscan
+
+on:
+  workflow_dispatch:
+    inputs:
+      rate:
+        description: "masscan packets/s на один раннер"
+        default: "3000"
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: install masscan
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq masscan
+
+      - name: scan
+        run: |
+          sudo masscan -p8000 --rate "${{ inputs.rate }}" \
+               --shard "${{ matrix.shard }}/20" \
+               --retries 1 --wait 3 \
+               -iL providers/prefixes.txt -oL "out-${{ matrix.shard }}.txt"
+          awk '/open/{print $4}' "out-${{ matrix.shard }}.txt" | sort -u > "hits-${{ matrix.shard }}.txt"
+          echo "shard ${{ matrix.shard }}: $(wc -l < "hits-${{ matrix.shard }}.txt") open"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hits-${{ matrix.shard }}
+          path: "hits-${{ matrix.shard }}.txt"
+          retention-days: 3
+
+  verify:
+    needs: scan
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: hits-*
+          merge-multiple: true
+
+      - name: combine
+        run: cat hits-*.txt | sort -u > hits.txt && wc -l hits.txt
+
+      - name: check Cairn
+        run: |
+          : > cairn.txt
+          xargs -a hits.txt -P 100 -I{} sh -c '
+            t=$(curl -s -m 5 "http://{}:8000/openapi.json" | head -c 300)
+            case "$t" in *Cairn*|*cairn*) echo "{}" >> cairn.txt ;; esac
+          ' || true
+          sort -u -o cairn.txt cairn.txt
+          wc -l cairn.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cairn-panels
+          path: |
+            cairn.txt
+            hits.txt
+          retention-days: 14

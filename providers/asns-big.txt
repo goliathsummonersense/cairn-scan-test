@@ -1,0 +1,7 @@
+AWS 16509
+Azure 8075
+GoogleCloud 396982
+Google 15169
+Alibaba 45102
+Oracle 31898
+Tencent 132203
