@@ -60,9 +60,11 @@ jobs:
       - name: check Cairn
         run: |
           : > cairn.txt
-          xargs -a hits.txt -P 100 -I{} sh -c '
-            t=$(curl -s -m 5 "http://{}:8000/openapi.json" | head -c 300)
-            case "$t" in *Cairn*|*cairn*) echo "{}" >> cairn.txt ;; esac
+          xargs -a hits.txt -P 400 -I{} sh -c '
+            u="http://{}:8000"
+            t=$(curl -s --connect-timeout 2 -m 4 "$u/openapi.json" | head -c 300)
+            case "$t" in *Cairn*|*cairn*) echo "{}" >> cairn.txt; exit 0 ;; esac
+            curl -s --connect-timeout 2 -m 4 "$u/" | grep -q reasonBeaconPulse && echo "{}" >> cairn.txt
           ' || true
           sort -u -o cairn.txt cairn.txt
           wc -l cairn.txt
